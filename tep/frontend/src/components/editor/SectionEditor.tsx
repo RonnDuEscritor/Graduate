@@ -173,6 +173,20 @@ export default function SectionEditor({
     }
   }, [ensureSectionId, saveSectionContent, syncSectionCitations, orderIndex])
 
+  // Historial de versiones: cuando se restaura una version, el contenido
+  // llega por evento y se carga en el editor. emitUpdate=true hace que pase
+  // por el flujo normal de guardado (y sincroniza las citas). Entra en el
+  // historial de deshacer, asi que Ctrl+Z tambien lo revierte.
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const d = (e as CustomEvent<{ sectionId: string; content: TiptapDoc }>).detail
+      if (!editor || !d || d.sectionId !== (pbIdRef.current ?? sectionId)) return
+      editor.commands.setContent(d.content, true)
+    }
+    window.addEventListener('replace-section-content', handler)
+    return () => window.removeEventListener('replace-section-content', handler)
+  }, [editor, sectionId])
+
   // Manual save
   useEffect(() => {
     const handler = () => {

@@ -7,6 +7,7 @@ import { TIPOS_TESIS, NORMAS } from '@/types'
 import { relativeTime, cn } from '@/lib/utils'
 import type { NormaType } from '@/types'
 import type { LTMatch } from '@/hooks/useLanguageTool'
+import VersionsPanel from '@/components/versions/VersionsPanel'
 import ReferencesPanel    from '@/components/references/ReferencesPanel'
 import RevisionPanel      from '@/components/revision/RevisionPanel'
 import GrammarPanel       from '@/components/revision/GrammarPanel'
@@ -32,6 +33,7 @@ export default function Sidebar({ grammarMatches = [], activeSectionForGrammar }
   } = useStore()
   const { runRevision } = useRevision()
   const [tab, setTab] = useState<PanelTab>('structure')
+  const [showVersions, setShowVersions] = useState(false)
 
   // Let the ribbon toolbar (Revisar / Referencias tabs) switch panels here
   useEffect(() => {
@@ -230,9 +232,15 @@ export default function Sidebar({ grammarMatches = [], activeSectionForGrammar }
              lastSaved ? "Guardado " + relativeTime(lastSaved) : "Listo"}
           </span>
         </div>
-        <button onClick={signOut} aria-label="Cerrar sesion" title="Cerrar sesion" className="text-brand-200 hover:text-gold text-xs transition-colors">
-          <i className="ti ti-logout text-sm" />
-        </button>
+        <div className="flex items-center gap-3">
+          <button onClick={() => setShowVersions(true)} aria-label="Historial de versiones" title="Historial de versiones" className="text-brand-200 hover:text-gold text-xs transition-colors">
+            <i className="ti ti-history text-sm" />
+          </button>
+          <button onClick={signOut} aria-label="Cerrar sesion" title="Cerrar sesion" className="text-brand-200 hover:text-gold text-xs transition-colors">
+            <i className="ti ti-logout text-sm" />
+          </button>
+        </div>
+        {showVersions && <VersionsPanel onClose={() => setShowVersions(false)} />}
       </div>
     </aside>
     </>

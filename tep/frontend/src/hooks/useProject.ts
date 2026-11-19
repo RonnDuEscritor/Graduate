@@ -5,6 +5,7 @@ import { TIPOS_TESIS } from '@/types'
 import { getLocalDraft, clearLocalDraft } from '@/lib/localDraftBackup'
 import type { PBProject, PBSection, PBReference, PBCitation, TipoTesis, NormaType } from '@/types'
 import { confirmAction } from '@/lib/notify'
+import { autoVersionIfDue } from '@/hooks/useVersions'
 
 export function useProject() {
   const { setProject, setSections, setReferences, setCitations, setNorma } = useStore()
@@ -58,6 +59,10 @@ export function useProject() {
         }
       })
     }
+
+    // Auditoria integral (historial de versiones): copia automatica diaria,
+    // diferida unos segundos para no competir con la carga, y silenciosa.
+    setTimeout(() => { autoVersionIfDue(projectId) }, 5000)
 
     return proj
   }, [setProject, setSections, setReferences, setCitations, setNorma])
@@ -122,14 +127,5 @@ export function useProject() {
     return updated
   }, [])
 
-  const saveVersion = useCallback(async (label: string, auto = false) => {
-    const { project, sections } = useStore.getState()
-    if (!project) return
-    const snapshot: Record<string, unknown> = {}
-    sections.forEach(s => { snapshot[s.id] = s.content })
-    const { error } = await supabase.from('versions').insert({ project: project.id, label, snapshot, auto })
-    if (error) throw error
-  }, [])
-
-  return { loadProject, listProjects, createProject, deleteProject, updateProjectMeta, saveVersion }
+  return { loadProject, listProjects, createProject, deleteProject, updateProjectMeta }
 }

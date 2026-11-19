@@ -1085,9 +1085,54 @@ lo demas queda explicitamente pendiente (ver al final).
 - Citas como nodos semanticos con id de referencia, pagina y tipo.
 - Motor bibliografico completo por norma; numeracion de tablas y
   referencias cruzadas; BibTeX/RIS.
-- Historial recuperable de versiones; control de conflictos entre
-  dispositivos; sincronizacion transaccional de citas (RPC).
+- Control de conflictos entre dispositivos; sincronizacion transaccional de citas (RPC).
 - Pruebas end-to-end (Playwright) y pruebas con lector de pantalla real;
   revision en 320 px; panel de inicio tipo asistente.
 - Archivos heredados (PocketBase, `pb.ts`, IA) viven en el repo de GitHub
   del usuario, no en este arbol: deben verificarse y eliminarse alli.
+
+
+## Decimocuarto pase -- Historial de versiones recuperable (auditoria integral, Fase 3)
+
+La tabla `versions` y su RLS existian desde 0001 y habia un `saveVersion`
+sin ninguna pantalla que lo usara (codigo muerto). Ahora el historial es
+usable de punta a punta:
+
+62. Migracion `0010_versions_history.sql`: indice (project, created desc),
+    limite de 120 caracteres en la etiqueta (NOT VALID: no revisa filas
+    antiguas) y `prune_auto_versions(p_project, p_keep)` (security invoker:
+    la RLS impide tocar proyectos ajenos) que conserva solo las N copias
+    AUTOMATICAS mas recientes; las manuales no se tocan nunca.
+63. `lib/versions.ts` (logica pura y probada): instantanea
+    {idSeccion -> contenido}, limite de 6 MB por instantanea (el contenido
+    incluye imagenes en base64), plan de restauracion y copia automatica
+    diaria. Reglas para no perder trabajo: solo se sobrescriben secciones
+    que existen hoy Y en la version; una seccion creada despues se deja
+    intacta; una borrada no se recrea (se informa).
+64. `hooks/useVersions.ts` + `components/versions/VersionsPanel.tsx`: boton
+    "Historial de versiones" en el pie del panel lateral. Guardar version
+    (nombre opcional), "Ver cambios" (palabras antes -> despues por
+    seccion), restaurar UNA seccion o todas, eliminar. Restaurar SIEMPRE
+    crea antes una copia automatica del estado actual ("Antes de
+    restaurar: ..."), asi que se puede deshacer; si esa copia no se puede
+    crear, hay que confirmar explicitamente. El editor recibe el contenido
+    por evento (`replace-section-content`) y pasa por el guardado normal
+    (con reintentos y sincronizacion de citas); Ctrl+Z tambien lo revierte.
+    Copia automatica una vez al dia al abrir el proyecto (silenciosa).
+65. Pruebas: 12 nuevas (41 en total). Ademas se verifico con el cliente
+    real de Supabase e HTTP interceptado que el orden de la restauracion es:
+    leer version -> copia previa -> poda -> guardar solo las secciones que
+    cambian. La migracion se probo contra PostgreSQL 16 real (10
+    migraciones en secuencia; poda 4/10/3, aislamiento RLS, limite de
+    etiqueta).
+
+Nota de proceso: el entorno de trabajo se reinicio a mitad de este pase y
+se perdio lo no empaquetado; se reconstruyo desde el ultimo zip y todas las
+verificaciones se repitieron sobre los archivos reconstruidos.
+
+### Pendiente
+- No se probo en un navegador con una sesion real de Supabase (solo con HTTP
+  simulado); conviene revisar el modal y una restauracion real tras desplegar
+  la migracion 0010 (`supabase db push` o ejecutar el SQL en el editor).
+- Comparar dos versiones entre si y ver el texto exacto que cambia (hoy se
+  muestra solo el cambio en numero de palabras por seccion).

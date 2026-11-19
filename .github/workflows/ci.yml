@@ -32,6 +32,11 @@ jobs:
           VITE_SUPABASE_URL: https://ci-placeholder.supabase.co
           VITE_SUPABASE_ANON_KEY: ci-placeholder-key
 
+      # Auditoria integral (Fase 4): pruebas automatizadas de los flujos
+      # criticos (guardado/reintentos, citas, respaldo, informe de entrega).
+      - name: Unit tests
+        run: npm test
+
       - name: Build
         run: npm run build
         env:
