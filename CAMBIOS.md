@@ -1136,3 +1136,52 @@ verificaciones se repitieron sobre los archivos reconstruidos.
   la migracion 0010 (`supabase db push` o ejecutar el SQL en el editor).
 - Comparar dos versiones entre si y ver el texto exacto que cambia (hoy se
   muestra solo el cambio en numero de palabras por seccion).
+
+
+## Decimoquinto pase -- Asistente de IA gratuito (con limite por usuario)
+
+Se agrego un asistente de redaccion para la tesis que usa un proveedor GRATUITO compatible con la API de
+OpenAI (Groq por defecto, OpenRouter `:free` como respaldo; configurable por secretos, sin Gemini/ChatGPT/Claude).
+Se partio del repo completo de GitHub; no se elimino ningun archivo.
+
+66. Migracion `0011_ai_assistant.sql`: `profiles.ai_consent_at`, tablas `ai_usage` y `ai_usage_reservations`
+    (RLS activada, sin policies: solo accesibles por funciones security definer) y las funciones
+    `consume_ai_quota` (limite diario + intervalo minimo, en un unico UPDATE condicional), `refund_ai_quota`
+    (devuelve el uso solo con una reserva secreta que unicamente conoce la Edge Function, para que nadie pueda
+    llamarla en bucle y saltarse el limite) y `ai_quota_status`. Probada en PostgreSQL 16 real: limite exacto,
+    `too_fast`, devolucion una sola vez, un usuario ajeno no puede devolver una reserva, `anon` y sin sesion
+    rechazados, y **25 solicitudes simultaneas con tope 10 -> exactamente 10 permitidas y contador en 10**.
+67. Edge Function `ai-assist` (`index.ts` archivo unico + `aiLogic.ts` canonico probado; una prueba verifica
+    que la copia dentro de `index.ts` es literal). Valida proyecto propio (RLS), consentimiento y limite ANTES de
+    llamar a la IA; acciones `tono`, `conectores` (reescritura) y `coherencia` (solo observaciones). Prompts
+    estrictos en espanol, el texto del estudiante va solo en el mensaje de usuario (resistente a inyeccion de
+    instrucciones). Quita el razonamiento `<think>` de los modelos que lo emiten. **Valida la respuesta**: los
+    marcadores de cita deben coincidir exactamente y la longitud ser razonable; si no, reintenta una vez con una
+    instruccion mas estricta y despues prueba el proveedor de respaldo. Si todo falla, se devuelve el uso.
+    Errores con codigo (`consent_required`, `quota_exceeded`, `too_fast`, `not_configured`, `provider_unavailable`,
+    `invalid_output`). Nunca se registra el texto del usuario.
+68. Cliente: pestana "Asistente de IA" en el panel lateral (`AssistantPanel`, `useAssistant`, `lib/aiText`).
+    Pantalla de consentimiento con aviso de privacidad, cupo restante ("N de 10 usos hoy"), vista previa
+    original/sugerencia y aplicar/descartar. Las citas se sustituyen por marcadores antes de enviar y se restauran
+    como los nodos originales al aplicar. Solo se editan parrafos de texto (se rechazan tablas, imagenes, listas y
+    titulos para no destruirlos). Antes de aplicar se comprueba que el texto del rango no cambio; el resultado
+    entra al historial de deshacer.
+69. Hallazgos durante la verificacion en navegador real (editor Tiptap real + panel): (a) al seleccionar dentro de
+    UN parrafo, ProseMirror entrega los nodos en linea y no un parrafo envuelto: la conversion los ignoraba y el
+    texto salia vacio -- corregido (`toBlocks`) y con pruebas; (b) `syncSectionCitations` revienta si `data` llega
+    vacio sin `error` -- endurecido.
+70. Pruebas: 83 en total (+42): logica del servidor con ctx de Supabase falso (28), incluida una prueba contra un
+    **servidor HTTP real** compatible con OpenAI, y conversion de texto/citas (14). Prueba de navegador (no
+    incluida en el repo) con 7 comprobaciones: solo viaja el parrafo seleccionado, las citas NO viajan a la IA,
+    las citas vuelven como 2 nodos reales con su referencia, un texto editado a mano no se pierde ni se pisa,
+    y "Coherencia" no ofrece aplicar.
+
+### Pendiente / limites honestos
+- No se pudo probar contra un proveedor real (Groq/OpenRouter no son accesibles desde el entorno de desarrollo):
+  la logica se probo con un servidor compatible local. Los ids de modelo por defecto pueden haber cambiado;
+  se cambian con `AI_MODEL` / `AI_FALLBACK_MODEL`.
+- El cupo gratuito del proveedor es compartido por todos los usuarios de la clave; el limite por usuario solo
+  evita que uno solo lo consuma.
+- Al aplicar una sugerencia se pierde el formato (negrita/cursiva) dentro de la seleccion.
+- Los archivos heredados `useAI.ts` / `AIPanel.tsx` (leian `VITE_ANTHROPIC_KEY`) siguen en el repo sin usarse;
+  se pueden borrar.

@@ -280,7 +280,7 @@ export const useStore = create<AppState & Actions>((set, get) => ({
           )
           .select().single()
           .then(({ data, error }) => {
-            if (error) { console.error('Citation sync error:', error); return }
+            if (error || !data) { console.error('Citation sync error:', error ?? 'sin datos'); return }
             set(s => ({
               citations: s.citations.some(x => x.id === data.id)
                 ? s.citations.map(x => x.id === data.id ? data : x)

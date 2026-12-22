@@ -187,6 +187,48 @@ export default function SectionEditor({
     return () => window.removeEventListener('replace-section-content', handler)
   }, [editor, sectionId])
 
+  // Asistente de IA (panel lateral): el editor ACTIVO entrega la seleccion
+  // (o el parrafo del cursor) y, mas tarde, aplica la sugerencia aceptada.
+  // Antes de aplicar se comprueba que el texto del rango sigue siendo el
+  // mismo que se envio a la IA: si el estudiante siguio escribiendo, NO se
+  // sobrescribe nada. La insercion entra en el historial de deshacer.
+  useEffect(() => {
+    const rangeText = (from: number, to: number) =>
+      editor!.state.doc.textBetween(from, to, '\n\n', '\ufffc')
+    const onCollect = (e: Event) => {
+      const d = (e as CustomEvent<{ respond: (c: unknown) => void }>).detail
+      if (!editor || !isActive || !d) return
+      const sel = editor.state.selection
+      let from = sel.from, to = sel.to
+      if (sel.empty) {
+        if (!sel.$from.parent.isTextblock) { d.respond(null); return }
+        from = sel.$from.start(); to = sel.$from.end()
+      }
+      if (to <= from) { d.respond(null); return }
+      const doc = editor.state.doc
+      d.respond({
+        sectionId: pbIdRef.current ?? sectionId,
+        from, to,
+        nodes: doc.slice(from, to).content.toJSON(),
+        inlineOnly: doc.resolve(from).sameParent(doc.resolve(to)),
+        fingerprint: rangeText(from, to),
+      })
+    }
+    const onApply = (e: Event) => {
+      const d = (e as CustomEvent<{ sectionId: string; from: number; to: number; fingerprint: string; content: unknown; respond: (ok: boolean) => void }>).detail
+      if (!editor || !d || d.sectionId !== (pbIdRef.current ?? sectionId)) return
+      if (rangeText(d.from, d.to) !== d.fingerprint) { d.respond(false); return }
+      const ok = editor.chain().focus().insertContentAt({ from: d.from, to: d.to }, d.content as never).run()
+      d.respond(!!ok)
+    }
+    window.addEventListener('assistant-collect', onCollect)
+    window.addEventListener('assistant-apply', onApply)
+    return () => {
+      window.removeEventListener('assistant-collect', onCollect)
+      window.removeEventListener('assistant-apply', onApply)
+    }
+  }, [editor, isActive, sectionId])
+
   // Manual save
   useEffect(() => {
     const handler = () => {

@@ -175,7 +175,7 @@ archivo de migracion ya aplicado en produccion.
 
 ```bash
 cd tep/frontend
-npm test        # vitest run -- 29 pruebas (guardado/reintentos, utilidades, citas, respaldo, informe de entrega)
+npm test        # vitest run (guardado/reintentos, versiones, citas, respaldo, informe de entrega, asistente de IA)
 ```
 
 El flujo de CI (`.github/workflows/ci.yml`) ejecuta typecheck, pruebas y build en cada push/PR.
@@ -191,3 +191,50 @@ estudiante. Si una tesis contiene informacion confidencial, conviene no usar esa
 
 Exportar -> "Descargar respaldo (.json)" genera una copia de seguridad del proyecto (secciones,
 referencias y citas) que el estudiante puede conservar fuera de la plataforma.
+
+
+## Asistente de IA (gratuito)
+
+Ayuda a pulir un fragmento de la tesis: **tono academico**, **conectores** y **revision de coherencia**.
+Usa un proveedor gratuito compatible con la API de OpenAI (por defecto **Groq**, con **OpenRouter `:free`**
+como respaldo automatico). No usa Gemini, ChatGPT ni Claude.
+
+### Puesta en marcha (una sola vez)
+
+1. **Migracion:** aplica `supabase/migrations/0011_ai_assistant.sql` (consentimiento + limite diario por usuario).
+2. **Clave gratuita:** crea una cuenta en https://console.groq.com y genera una API key (sin tarjeta). Opcional:
+   otra en https://openrouter.ai para el respaldo.
+3. **Edge Function:** Dashboard de Supabase -> Edge Functions -> *Deploy a new function* -> *Via Editor* -> nombre
+   `ai-assist` -> pega el contenido de `supabase/functions/ai-assist/index.ts` (archivo unico) -> Deploy.
+4. **Secretos** (Edge Functions -> Secrets). Solo `AI_API_KEY` es obligatorio:
+
+| Secreto | Para que sirve | Por defecto |
+|---|---|---|
+| `AI_API_KEY` | clave del proveedor principal | (obligatorio) |
+| `AI_BASE_URL` | URL compatible con OpenAI | `https://api.groq.com/openai/v1` |
+| `AI_MODEL` | modelo | `llama-3.3-70b-versatile` |
+| `AI_FALLBACK_API_KEY` | clave del respaldo (activa el respaldo) | (sin respaldo) |
+| `AI_FALLBACK_BASE_URL` / `AI_FALLBACK_MODEL` | respaldo | OpenRouter / `meta-llama/llama-3.3-70b-instruct:free` |
+| `AI_DAILY_LIMIT_PER_USER` | usos por usuario y dia (UTC) | `10` |
+
+> **Importante:** los modelos gratuitos y sus cuotas cambian con frecuencia. Verifica el id del modelo y los limites
+> vigentes en la pagina del proveedor y, si hace falta, cambialos con `AI_MODEL` / `AI_FALLBACK_MODEL` (sin tocar codigo).
+
+La clave vive **solo** como secreto del servidor. **Nunca** la pongas en una variable `VITE_*`: quedaria publica en el navegador.
+
+### Como funciona y garantias
+
+- **Limite por usuario:** `AI_DAILY_LIMIT_PER_USER` usos al dia (00:00 UTC) y minimo 3 s entre solicitudes. Se aplica de
+  forma atomica en Postgres (`consume_ai_quota`): probado con 25 solicitudes simultaneas contra un tope de 10 -> 10 permitidas.
+  Si el proveedor falla o devuelve una respuesta inutilizable, el uso se **devuelve** automaticamente.
+- **El cupo gratuito del proveedor es de tu clave y lo comparten todos los usuarios.** Con muchos usuarios se agotara:
+  baja el limite por usuario o considera un plan de pago / modelo propio.
+- **Citas protegidas:** las citas no viajan a la IA (se envian como marcadores `[[CITA-n]]`); el servidor verifica que
+  regresen intactas y, si no, descarta la respuesta.
+- **Control del estudiante:** cada sugerencia se muestra junto al original y solo se aplica si el estudiante la acepta;
+  si el texto cambia mientras tanto, no se aplica nada. Se puede deshacer con Ctrl+Z.
+- **Consentimiento:** el asistente esta apagado hasta que el usuario lo activa tras leer el aviso de privacidad; el
+  servidor lo exige en cada solicitud. En planes gratuitos el proveedor puede usar los textos para mejorar su servicio.
+- No se guarda el texto enviado ni las respuestas; solo un contador de usos por usuario y dia.
+- Los archivos heredados `src/hooks/useAI.ts` y `src/components/ai/AIPanel.tsx` (que leian `VITE_ANTHROPIC_KEY`) no se usan
+  en ningun lado; el asistente nuevo es `components/assistant/AssistantPanel.tsx`.
